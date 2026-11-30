@@ -172,6 +172,7 @@ let specialFontToolEnabled = false;
 let activeSpecialFontFamily = '';
 let fontConverterEnabled = false;
 let isApplyingFontConversion = false;
+let isComposingText = false;
 
 const DIRECT_TTF_SOURCES = [
   { url: 'allfont/newlipi220709.TTF', groupId: 'zipGroup_newlipi', name: 'newlipi220709', legacy: true },
@@ -264,7 +265,7 @@ function isLegacyNonUnicodeFont(fontFamilyStr) {
 }
 
 /* =========================================================
-   ENHANCED ENGLISH -> MARATHI + DEVANAGARI -> LEGACY FONT ENGINE
+   SAFE SINGLE-PASS ENGLISH -> MARATHI + DEVANAGARI -> LEGACY ENGINE
    ========================================================= */
 const ROMAN_WORD_OVERRIDES = {
   'sujal': 'सुजल',
@@ -417,7 +418,6 @@ function romanWordToDevanagari(word) {
   return out;
 }
 
-/* Shree-Lipi / Modular (0706, 0708, 0711, 0712, 0714, 0715, 2446, 4670-5032, Arjun, Sharada, Kanak, Priya) Mapping */
 const SHREELIPI_FULL_CONJUNCTS = [
   ['क्ष्ण', 'úU'], ['क्ष्म', 'ú‘'], ['क्ष्व', 'úd'], ['क्ष्य', 'ú¶'], ['क्ष्र', 'ú«'],
   ['क्ष', 'j'], ['ज्ञ', 'k'], ['त्र', 'Ì'], ['श्र', 'l'], ['द्य', 'Ú'], ['द्ध', 'Õ'],
@@ -469,7 +469,6 @@ const SHREELIPI_MATRAS = {
   'े': 'o', 'ै': '¡', 'ो': 'mo', 'ौ': 'm¡', 'ं': '§', 'ः': ':', 'ॅ': '°', 'ॉ': 'm°'
 };
 
-/* Kruti Dev / Shivaji / Kiran / DVW-TT Mapping */
 const KRUTI_FULL_CONJUNCTS = [
   ['क्ष', '{k'], ['ज्ञ', 'K'], ['त्र', '='], ['श्र', 'J'], ['द्य', '|'], ['द्ध', ')'],
   ['द्व', '}'], ['द्र', 'nz'], ['क्त', 'Dr'], ['क्र', 'Ø'], ['ग्र', 'xz'], ['प्र', 'iz'],
@@ -538,10 +537,7 @@ function devanagariToLegacyCode(devText, family) {
     .replace(/।/g, '.')
     .replace(/[०-९]/g, d => DEV_DIGITS_MAP[d] || d);
 
-  // पहिली वेलांटी (ि) व्यंजन/जोडाक्षराच्या आधी घेणे
   src = src.replace(/((?:[क-हळक्षज्ञ]्)*[क-हळक्षज्ञ])ि/g, '\uE001$1');
-
-  // रफार (र्) पुढच्या अक्षर + मात्रेच्या नंतर पाठवणे
   src = src.replace(/र्((?:[क-हळक्षज्ञ]्)*[क-हळक्षज्ञ][ाीुूृेैोौॉॅ]*)/g, '$1\uE002');
 
   let out = '';
@@ -602,9 +598,9 @@ function devanagariToLegacyCode(devText, family) {
   return out;
 }
 
-function convertTextWithFontConverter(rawText, fontFamilyStr) {
-  if (!rawText) return '';
-  const withMarathi = rawText.replace(/[A-Za-z]+/g, (w) => romanWordToDevanagari(w));
+function convertSegmentWithFontConverter(segment, fontFamilyStr) {
+  if (!segment) return '';
+  const withMarathi = segment.replace(/[A-Za-z]+/g, (w) => romanWordToDevanagari(w));
   const family = detectLegacyFamily(fontFamilyStr);
   if (family === 'unicode') return withMarathi;
   return devanagariToLegacyCode(withMarathi, family);
@@ -613,7 +609,7 @@ function convertTextWithFontConverter(rawText, fontFamilyStr) {
 function autoConvertForSelectedFont(text, fontFamilyStr) {
   if (!text) return '';
   if (fontConverterEnabled) {
-    return convertTextWithFontConverter(text, fontFamilyStr);
+    return convertSegmentWithFontConverter(text, fontFamilyStr);
   }
   if (isLegacyNonUnicodeFont(fontFamilyStr)) return text;
   return text.replace(/[A-Za-z]+/g, (w) => romanWordToDevanagari(w));
@@ -633,10 +629,12 @@ function setFontConverterState(isOn) {
   updateFontConverterUI();
   const panel = document.getElementById('fontConverterPanel');
   if (panel) panel.style.display = 'none';
-  if (fontConverterEnabled) {
-    const activeEditable = getEditableTargetForSelection();
-    if (activeEditable && activeEditable.isContentEditable) {
+  const activeEditable = getEditableTargetForSelection();
+  if (activeEditable && activeEditable.isContentEditable) {
+    if (fontConverterEnabled) {
       applyFontConverterToEditable(activeEditable, true);
+    } else {
+      activeEditable.dataset.convDoneLen = String((activeEditable.textContent || '').length);
     }
   }
 }
@@ -663,30 +661,44 @@ function placeCaretAtEnd(el) {
   } catch {}
 }
 
-function applyFontConverterToEditable(editableEl, forceAll = false) {
-  if (!fontConverterEnabled || !editableEl || isApplyingFontConversion) return;
+// आधी कन्व्हर्ट झालेला भाग पुन्हा कधीही कन्व्हर्ट न करता फक्त नवीन भागावर एकदाच रूपांतरण करणे
+function applyFontConverterToEditable(editableEl, flushAll = false) {
+  if (!fontConverterEnabled || !editableEl || isApplyingFontConversion || isComposingText) return;
+  const fullText = editableEl.textContent || '';
+  if (!fullText) {
+    editableEl.dataset.convDoneLen = '0';
+    return;
+  }
+
+  let doneLen = parseInt(editableEl.dataset.convDoneLen || '0', 10);
+  if (isNaN(doneLen) || doneLen < 0) doneLen = 0;
+  if (doneLen > fullText.length) doneLen = 0;
+
+  const unprocessed = fullText.slice(doneLen);
+  if (!unprocessed) return;
+
+  let processLen = 0;
+  if (flushAll) {
+    processLen = unprocessed.length;
+  } else {
+    const match = unprocessed.match(/^(.*[\s.,!?;:|।()\-\n])/);
+    if (!match) return;
+    processLen = match[1].length;
+  }
+
+  const chunkToConvert = unprocessed.slice(0, processLen);
+  const trailingPart = unprocessed.slice(processLen);
   const activeFont = getCurrentActiveFontForConverter(editableEl);
-  const currentText = editableEl.textContent || '';
-  if (!currentText) return;
+  const convertedChunk = convertSegmentWithFontConverter(chunkToConvert, activeFont);
 
-  if (!forceAll) {
-    const lastChar = currentText.slice(-1);
-    const isBoundary = /[\s.,!?;:|।()\-\n]/.test(lastChar);
-    const hasDevanagari = /[\u0900-\u097F]/.test(currentText);
-    const hasLatin = /[A-Za-z]/.test(currentText);
-    if (hasLatin && !isBoundary) return;
-    if (!hasDevanagari && !hasLatin) return;
-  }
-
-  const converted = convertTextWithFontConverter(currentText, activeFont);
-  if (converted !== currentText) {
-    isApplyingFontConversion = true;
-    lockDomFontFamily(editableEl, activeFont);
-    editableEl.textContent = converted;
-    placeCaretAtEnd(editableEl);
-    syncHostFromEditable(editableEl);
-    isApplyingFontConversion = false;
-  }
+  const nextFullText = fullText.slice(0, doneLen) + convertedChunk + trailingPart;
+  isApplyingFontConversion = true;
+  lockDomFontFamily(editableEl, activeFont);
+  editableEl.textContent = nextFullText;
+  editableEl.dataset.convDoneLen = String(doneLen + convertedChunk.length);
+  placeCaretAtEnd(editableEl);
+  syncHostFromEditable(editableEl);
+  isApplyingFontConversion = false;
 }
 
 function appendFontOptionToGroup(groupId, fontName, isLegacy = false) {
@@ -907,12 +919,29 @@ document.addEventListener('selectionchange', () => {
   }
 });
 
+// मोबाईल कीबोर्ड कंपोझिशन ट्रॅकिंग
+document.addEventListener('compositionstart', () => {
+  isComposingText = true;
+}, true);
+
+document.addEventListener('compositionend', (e) => {
+  isComposingText = false;
+  if (!fontConverterEnabled) return;
+  const target = e.target;
+  if (target && target.isContentEditable && target.closest && !target.closest('.special-font-panel, .font-converter-panel, #controlPalette, .touch-strip, .menubar, .modal')) {
+    applyFontConverterToEditable(target, false);
+  }
+}, true);
+
 // पानावर कुठेही कर्सर आल्यावर Special Font Tool किंवा Font Converter ON असल्यास सक्रिय फॉन्ट लागू करणे
 document.addEventListener('focusin', (e) => {
   const target = e.target;
   if (!target || !target.closest) return;
   if (target.closest('.special-font-panel, .font-converter-panel, #controlPalette, .touch-strip, .menubar')) return;
   if (target.isContentEditable || target.classList.contains('text-item') || target.classList.contains('shape-inner-text')) {
+    if (!target.dataset.convDoneLen) {
+      target.dataset.convDoneLen = String((target.textContent || '').length);
+    }
     const hostDom = target.closest('.item');
     const hostId = hostDom ? parseFloat(hostDom.dataset.id) : null;
     const hostObj = hostId ? getActiveItems().find(i => i.id === hostId) : null;
@@ -926,17 +955,6 @@ document.addEventListener('focusin', (e) => {
     }
   }
 });
-
-// लाईव्ह टायपिंग करताना Font Converter ON असल्यास लगेच कन्व्हर्ट करणे
-document.addEventListener('input', (e) => {
-  if (!fontConverterEnabled || isApplyingFontConversion) return;
-  const target = e.target;
-  if (!target || !target.closest) return;
-  if (target.closest('.special-font-panel, .font-converter-panel, #controlPalette, .touch-strip, .menubar, .modal')) return;
-  if (target.isContentEditable) {
-    applyFontConverterToEditable(target, false);
-  }
-}, true);
 
 function getEditableTargetForSelection() {
   if (document.activeElement && document.activeElement.isContentEditable) {
@@ -1514,6 +1532,7 @@ function enterTextEditModeOnDom(el, item) {
     item.font = f;
     lockDomFontFamily(el, f);
   }
+  el.dataset.convDoneLen = String((el.textContent || '').length);
   el.focus();
 }
 
@@ -1585,6 +1604,7 @@ function editShapeTextNow() {
     selectedEl.item.font = f;
     lockDomFontFamily(inner, f);
   }
+  inner.dataset.convDoneLen = String((inner.textContent || '').length);
   inner.focus();
 }
 
@@ -2616,6 +2636,7 @@ function createDomItem(item, isMasterGhost, layerLocked) {
     });
     inner.style.fontSize = (item.size || 12) + 'px';
     inner.style.fontWeight = item.bold ? 'bold' : 'normal';
+    inner.dataset.convDoneLen = String((inner.textContent || '').length);
     if (!isMasterGhost) {
       el.addEventListener('dblclick', (e) => {
         e.stopPropagation();
@@ -2629,13 +2650,14 @@ function createDomItem(item, isMasterGhost, layerLocked) {
           item.font = f;
           lockDomFontFamily(inner, f);
         }
+        inner.dataset.convDoneLen = String((inner.textContent || '').length);
         inner.focus();
       });
       inner.addEventListener('pointerdown', (e) => {
         if (inner.isContentEditable) e.stopPropagation();
       });
       inner.addEventListener('input', () => {
-        if (fontConverterEnabled && !isApplyingFontConversion) {
+        if (fontConverterEnabled && !isApplyingFontConversion && !isComposingText) {
           applyFontConverterToEditable(inner, false);
         }
         item.text = inner.textContent;
@@ -2743,6 +2765,7 @@ function createDomItem(item, isMasterGhost, layerLocked) {
       }
       el.textContent = displayTxt;
     }
+    el.dataset.convDoneLen = String((el.textContent || '').length);
     el.style.color = item.reverse ? '#ffffff' : (item.stroke || '#000000');
     if (item.reverse) el.style.background = '#000000';
     lockDomFontFamily(el, activeFontName);
@@ -2786,7 +2809,7 @@ function createDomItem(item, isMasterGhost, layerLocked) {
         enterTextEditModeOnDom(el, item);
       });
       el.addEventListener('input', () => {
-        if (fontConverterEnabled && !isApplyingFontConversion) {
+        if (fontConverterEnabled && !isApplyingFontConversion && !isComposingText) {
           applyFontConverterToEditable(el, false);
         }
         item.text = el.textContent;
