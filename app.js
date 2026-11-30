@@ -265,25 +265,30 @@ function isLegacyNonUnicodeFont(fontFamilyStr) {
 }
 
 /* =========================================================
-   SAFE SINGLE-PASS ENGLISH -> MARATHI + DEVANAGARI -> LEGACY ENGINE
+   RICH WORD DICTIONARY + ENGLISH -> MARATHI + LEGACY ENGINE
    ========================================================= */
 const ROMAN_WORD_OVERRIDES = {
   'sujal': 'सुजल',
   'bhosle': 'भोसले',
   'bhosale': 'भोसले',
+  'ghyave': 'घ्यावे',
+  'dhyey': 'ध्येय',
+  'dyave': 'द्यावे',
   'maharashtra': 'महाराष्ट्र',
   'marathi': 'मराठी',
   'beed': 'बीड',
   'pune': 'पुणे',
   'mumbai': 'मुंबई',
-  'ghyave': 'घ्यावे',
-  'dhyey': 'ध्येय',
-  'dyave': 'द्यावे',
+  'nagpur': 'नागपूर',
+  'nashik': 'नाशिक',
+  'sambhajinagar': 'संभाजीनगर',
+  'chhatrapati': 'छत्रपती',
+  'shivaji': 'शिवाजी',
+  'maharaj': 'महाराज',
   'shree': 'श्री',
   'shri': 'श्री',
   'lipi': 'लिपी',
   'shreelipi': 'श्रीलिपी',
-  'shivaji': 'शिवाजी',
   'kiran': 'किरण',
   'ganesh': 'गणेश',
   'yogesh': 'योगेश',
@@ -305,7 +310,80 @@ const ROMAN_WORD_OVERRIDES = {
   'bharat': 'भारत',
   'namaskar': 'नमस्कार',
   'dhanyawad': 'धन्यवाद',
-  'dhanyavad': 'धन्यवाद'
+  'dhanyavad': 'धन्यवाद',
+  'swatantrata': 'स्वातंत्र्य',
+  'samvidhan': 'संविधान',
+  'prashasan': 'प्रशासन',
+  'karyalaya': 'कार्यालय',
+  'pramanpatra': 'प्रमाणपत्र',
+  'pratibha': 'प्रतिभा',
+  'shaktishali': 'शक्तिशाली',
+  'vyavastha': 'व्यवस्था',
+  'vyavahar': 'व्यवहार',
+  'adhyayan': 'अध्ययन',
+  'adhyapak': 'प्राध्यापक',
+  'vidyalay': 'विद्यालय',
+  'mahavidyalaya': 'महाविद्यालय',
+  'pariksha': 'परीक्षा',
+  'shashan': 'शासन',
+  'sarkar': 'सरकार',
+  'nyayalaya': 'न्यायालय',
+  'pratigya': 'प्रतिज्ञा',
+  'patra': 'पत्र',
+  'kagaz': 'कागद',
+  'vanshaval': 'वंशावळ',
+  'kutumb': 'कुटुंब',
+  'parivar': 'परिवार',
+  'granth': 'ग्रंथ',
+  'pustak': 'पुस्तक',
+  'prakashan': 'प्रकाशन',
+  'jodakshar': 'जोडाक्षर',
+  'panmandani': 'पानमांडणी',
+  'satya': 'सत्य',
+  'ahinsa': 'अहिंसा',
+  'karmayogi': 'कर्मयोगी',
+  'vishwas': 'विश्वास',
+  'sahyog': 'सहयोग',
+  'pragati': 'प्रगती',
+  'unnati': 'उन्नती',
+  'samaj': 'समाज',
+  'seva': 'सेवा',
+  'kartavya': 'कर्तव्य',
+  'adhikar': 'अधिकार',
+  'swachhta': 'स्वच्छता',
+  'aarogya': 'आरोग्य',
+  'paryavaran': 'पर्यावरण',
+  'jal': 'जल',
+  'bha': 'भा',
+  'na': 'न',
+  'bhan': 'भान'
+};
+
+const DEVANAGARI_WORD_OVERRIDES = {
+  'सुजल': 'सुजल',
+  'भोसले': 'भोसले',
+  'घ्यावे': 'घ्यावे',
+  'ध्येय': 'ध्येय',
+  'द्यावे': 'द्यावे',
+  'भान': 'भान',
+  'ज्ञानेश्वर': 'ज्ञानेश्वर',
+  'ज्ञानदेव': 'ज्ञानदेव',
+  'महाराष्ट्र': 'महाराष्ट्र',
+  'स्वातंत्र्य': 'स्वातंत्र्य',
+  'संविधान': 'संविधान',
+  'प्रतिज्ञा': 'प्रतिज्ञा',
+  'जोडाक्षर': 'जोडाक्षर',
+  'जोडाक्षरे': 'जोडाक्षरे',
+  'वंशावळ': 'वंशावळ',
+  'प्रमाणपत्र': 'प्रमाणपत्र',
+  'महाविद्यालय': 'महाविद्यालय',
+  'व्यावसायिक': 'व्यावसायिक',
+  'व्यवस्थापन': 'व्यवस्थापन',
+  'प्रशासकीय': 'प्रशासकीय',
+  'सन्माननीय': 'सन्माननीय',
+  'आदरणीय': 'आदरणीय',
+  'उल्लेखनीय': 'उल्लेखनीय',
+  'अविस्मरणीय': 'अविस्मरणीय'
 };
 
 const ROMAN_CONJUNCTS = [
@@ -415,7 +493,7 @@ function romanWordToDevanagari(word) {
     i += 1;
   }
 
-  return out;
+  return DEVANAGARI_WORD_OVERRIDES[out] || out;
 }
 
 const SHREELIPI_FULL_CONJUNCTS = [
@@ -661,7 +739,8 @@ function placeCaretAtEnd(el) {
   } catch {}
 }
 
-// आधी कन्व्हर्ट झालेला भाग पुन्हा कधीही कन्व्हर्ट न करता फक्त नवीन भागावर एकदाच रूपांतरण करणे
+// स्पेस, पूर्णविराम किंवा नवीन ओळ (Enter) आल्यावर आणि blur वर सुरक्षित रूपांतरण;
+// आधी कन्व्हर्ट झालेला भाग पुन्हा न बदलता, स्पेस जोडणे/काढणे व नवीन ओळीत जाणे सुरक्षित राखणे
 function applyFontConverterToEditable(editableEl, flushAll = false) {
   if (!fontConverterEnabled || !editableEl || isApplyingFontConversion || isComposingText) return;
   const fullText = editableEl.textContent || '';
@@ -672,7 +751,14 @@ function applyFontConverterToEditable(editableEl, flushAll = false) {
 
   let doneLen = parseInt(editableEl.dataset.convDoneLen || '0', 10);
   if (isNaN(doneLen) || doneLen < 0) doneLen = 0;
-  if (doneLen > fullText.length) doneLen = 0;
+
+  // स्पेस काढून दोन भाग जोडल्यावर किंवा मजकूर कमी झाल्यावर आधीच्या कन्व्हर्टेड भागावर पुन्हा नियम न चालवणे
+  if (doneLen > fullText.length) {
+    doneLen = fullText.length;
+    editableEl.dataset.convDoneLen = String(doneLen);
+    syncHostFromEditable(editableEl);
+    return;
+  }
 
   const unprocessed = fullText.slice(doneLen);
   if (!unprocessed) return;
@@ -681,7 +767,7 @@ function applyFontConverterToEditable(editableEl, flushAll = false) {
   if (flushAll) {
     processLen = unprocessed.length;
   } else {
-    const match = unprocessed.match(/^(.*[\s.,!?;:|।()\-\n])/);
+    const match = unprocessed.match(/^(.*[\s.,!?;:|।()\-\n\r])/);
     if (!match) return;
     processLen = match[1].length;
   }
@@ -694,9 +780,11 @@ function applyFontConverterToEditable(editableEl, flushAll = false) {
   const nextFullText = fullText.slice(0, doneLen) + convertedChunk + trailingPart;
   isApplyingFontConversion = true;
   lockDomFontFamily(editableEl, activeFont);
-  editableEl.textContent = nextFullText;
+  if (nextFullText !== fullText) {
+    editableEl.textContent = nextFullText;
+    placeCaretAtEnd(editableEl);
+  }
   editableEl.dataset.convDoneLen = String(doneLen + convertedChunk.length);
-  placeCaretAtEnd(editableEl);
   syncHostFromEditable(editableEl);
   isApplyingFontConversion = false;
 }
