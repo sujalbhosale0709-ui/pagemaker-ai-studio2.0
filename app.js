@@ -39,7 +39,7 @@ const state = {
   vGuides: [],
   autoflow: false,
   isMaster: false,
-  activeMasterSide: 'L', // 'L' किंवा 'R'
+  activeMasterSide: 'L',
   currentPage: 0,
   pages: [[]],
   pageMasterConfig: [{ L: false, R: false }],
@@ -91,7 +91,6 @@ try {
   console.warn('Cache load error:', err);
 }
 
-// वेबसाइट उघडल्यावर नेहमी कोरे पांढरे पान दिसेल; changes.all मधील फोल्डर्स खाली शेजारी येतील
 state.pages = [[]];
 state.pageMasterConfig = [{ L: false, R: false }];
 state.currentPage = 0;
@@ -114,8 +113,8 @@ let activeDockTab = 'colors';
 let allPalettesHidden = false;
 let storyMode = false;
 let multiSelectTouch = false;
-let savedTextRange = null; // सिलेक्ट केलेल्या अक्षर/शब्द/ओळींची रेंज
-let pinnedContextMenuPos = null; // टूलबॉक्स एका जागी स्थिर ठेवण्यासाठी
+let savedTextRange = null;
+let pinnedContextMenuPos = null;
 
 /* =========================================================
    SPECIAL FONT FILE (SERIAL 1-45) + ALLFONT LOADER & FONT LOCK
@@ -727,7 +726,6 @@ function updateFontConverterUI() {
   if (offBtn) offBtn.classList.toggle('active', !fontConverterEnabled);
 }
 
-// मराठी कीबोर्डचे जोड शब्द (हलंत `्` सह) पूर्ण होईपर्यंत थांबून, स्पेस/विरामचिन्ह किंवा blur वर अचूक रूपांतरण
 function applyFontConverterToEditable(editableEl, flushAll = false) {
   if (!fontConverterEnabled || !editableEl || isApplyingFontConversion || isComposingText) return;
   if (suppressNextNewlineConversion) {
@@ -793,7 +791,6 @@ function applyFontConverterToEditable(editableEl, flushAll = false) {
   const localEnd = Math.min(nodeText.length, range.startOffset);
   const beforeCaretInNode = nodeText.slice(0, localEnd);
 
-  // जोड शब्द लिहिताना शेवटी हलंत (्) किंवा जोडाक्षर तयार होण्याची प्रक्रिया अपूर्ण असल्यास मध्येच कन्व्हर्ट करू नये
   if (!flushAll && /[\u0900-\u097F]्\s*$/.test(beforeCaretInNode)) {
     return;
   }
@@ -1044,7 +1041,6 @@ const marginBox = document.getElementById('marginBox');
 const pageNumBadge = document.getElementById('pageNumBadge');
 const masterBanner = document.getElementById('masterBanner');
 
-// सिलेक्ट केलेल्या मजकुराची रेंज सतत जतन ठेवणे (पुनः सिलेक्ट केल्यावरही अचूक अपडेट होईल)
 document.addEventListener('selectionchange', () => {
   const sel = window.getSelection();
   if (!sel || sel.rangeCount === 0 || sel.isCollapsed) return;
@@ -1057,7 +1053,6 @@ document.addEventListener('selectionchange', () => {
   }
 });
 
-// Enter / ArrowDown दाबल्यावर कर्सरच्या आधीचा आणि खालच्या ओळीवर जाणारा मजकूर आहे त्याच स्टाईलमध्ये ठेवणे
 document.addEventListener('keydown', (e) => {
   const active = document.activeElement;
   if (active && active.isContentEditable && (e.key === 'Enter' || e.key === 'ArrowDown')) {
@@ -1066,7 +1061,6 @@ document.addEventListener('keydown', (e) => {
   }
 }, true);
 
-// मोबाईल कीबोर्ड कंपोझिशन ट्रॅकिंग
 document.addEventListener('compositionstart', () => {
   isComposingText = true;
 }, true);
@@ -1080,7 +1074,6 @@ document.addEventListener('compositionend', (e) => {
   }
 }, true);
 
-// पानावर कुठेही कर्सर आल्यावर Special Font Tool किंवा Font Converter ON असल्यास सक्रिय फॉन्ट लागू करणे
 document.addEventListener('focusin', (e) => {
   const target = e.target;
   if (!target || !target.closest) return;
@@ -1163,7 +1156,6 @@ function restoreSelectionOnElement(el) {
   savedTextRange = r.cloneRange();
 }
 
-// आधी उमटलेल्या मजकुरावर Size, Bold, Italic, Underline, रंग बदलताना मूळ फॉन्ट स्टाईल व मजकूर लॉक ठेवणे
 function applyStyleToSelectedRange(editableEl, applyFn) {
   const range = getActiveSelectionRange(editableEl);
   if (!range) return false;
@@ -1700,7 +1692,6 @@ function editSelectedTextNow() {
   enterTextEditModeOnDom(selectedEl.el, selectedEl.item);
 }
 
-// मार्जिनच्या उजव्या-डाव्या आणि वर-खाली पूर्ण चौकोनात थेट लिहिण्यासाठी टेक्स्ट बॉक्स
 function startDirectMarginTextBox() {
   pushUndo();
   const box = getEffectivePageBox();
@@ -1806,7 +1797,6 @@ function formatRulerLabel(ptVal) {
   return String(Math.round(ptVal / 72));
 }
 
-/* Precision Rulers */
 function drawPrecisionRulers() {
   const topCanvas = document.getElementById('topRulerCanvas');
   const leftCanvas = document.getElementById('leftRulerCanvas');
@@ -1856,7 +1846,6 @@ function drawPrecisionRulers() {
   }
 }
 
-/* Draggable Zero Point (+) */
 (function initZeroPointDrag() {
   const zc = document.getElementById('zeroCorner');
   let moved = false;
@@ -1887,7 +1876,6 @@ function drawPrecisionRulers() {
 document.getElementById('pasteboard').addEventListener('scroll', drawPrecisionRulers);
 window.addEventListener('resize', drawPrecisionRulers);
 
-/* Draggable Toolbox */
 (function initDraggableToolbox() {
   const box = document.getElementById('toolPalette');
   const grip = document.getElementById('toolGrip');
@@ -1907,7 +1895,6 @@ window.addEventListener('resize', drawPrecisionRulers);
   });
 })();
 
-/* Draggable Floating Object Toolbox (Drag to Pin at Any Position) */
 (function initDraggableContextMenu() {
   const cm = document.getElementById('contextMenu');
   const grip = document.getElementById('cmDragGrip');
@@ -1935,7 +1922,6 @@ window.addEventListener('resize', drawPrecisionRulers);
   });
 })();
 
-/* Drag Ruler Guides */
 document.getElementById('topRulerCanvas').addEventListener('pointerdown', (e) => {
   if (state.lockGuides) return;
   e.preventDefault();
@@ -2277,7 +2263,6 @@ function addTextAtTreeTip(treeItem, tipXOnPage, tipYOnPage, isTop) {
   }
 }
 
-/* Floating Toolbox (Long-Press to Open, Drag to Pin at Any Position) */
 function hideContextMenu() { document.getElementById('contextMenu').style.display = 'none'; }
 
 function showContextMenuAt(x, y) {
@@ -3099,7 +3084,6 @@ document.querySelectorAll('.tool-btn').forEach(btn => {
   });
 });
 
-/* Single-Box Creation & Deselect on Empty Page Tap */
 page.addEventListener('pointerdown', (e) => {
   if (!e.isPrimary) return;
   if (e.target !== page && e.target !== marginBox && e.target !== pageNumBadge) return;
@@ -3157,7 +3141,6 @@ page.addEventListener('pointerdown', (e) => {
   }
 });
 
-/* Control Palette & Typography Functions (Selection-Aware & Active Style Locked) */
 function switchCpView(mode) {
   document.getElementById('btnCharView').classList.toggle('active', mode === 'char');
   document.getElementById('btnParaView').classList.toggle('active', mode === 'para');
@@ -3525,7 +3508,6 @@ function zoomStep(delta) {
   setZoom(cur + delta);
 }
 
-/* Dialog Modals */
 function showModal(html) {
   document.getElementById('modalContent').innerHTML = html;
   document.getElementById('universalModal').style.display = 'flex';
@@ -4103,9 +4085,6 @@ function placeMediaFromLibrary(idx) {
   renderPage();
 }
 
-/* =========================================================
-   AI STUDIO, MARATHI PROOF-CHECK, PRINT JOB CARD & PUBLISHING
-   ========================================================= */
 function escapeHtmlText(str) {
   return String(str || '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 }
@@ -4533,7 +4512,6 @@ function filterCmdList(q) {
   box.innerHTML = matches.map((c, idx) => `<button class="cmd-item-btn" onclick="closeModal();window._pmCommands[${idx}].action();"><span>${escapeHtmlText(c.label)}</span><span>Run</span></button>`).join('');
 }
 
-/* Floating Dock */
 function openFloatingDock(tab) {
   if (tab) activeDockTab = tab;
   document.getElementById('floatingDock').style.display = 'flex';
@@ -4653,7 +4631,6 @@ function loadJSON(e) {
   e.target.value = '';
 }
 
-/* Keyboard Shortcuts (Including 0.1 / 0.10 px Fine Arrow Nudge & Ctrl+K Command Palette) */
 document.addEventListener('keydown', (e) => {
   if (['INPUT', 'TEXTAREA', 'SELECT'].includes(document.activeElement.tagName) || document.activeElement.isContentEditable) return;
   if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') { e.preventDefault(); openCommandPalette(); return; }
