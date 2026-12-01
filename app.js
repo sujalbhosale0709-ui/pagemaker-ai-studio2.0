@@ -173,6 +173,7 @@ let activeSpecialFontFamily = '';
 let fontConverterEnabled = false;
 let isApplyingFontConversion = false;
 let isComposingText = false;
+let suppressNextNewlineConversion = false;
 
 const DIRECT_TTF_SOURCES = [
   { url: 'allfont/newlipi220709.TTF', groupId: 'zipGroup_newlipi', name: 'newlipi220709', legacy: true },
@@ -726,23 +727,21 @@ function updateFontConverterUI() {
   if (offBtn) offBtn.classList.toggle('active', !fontConverterEnabled);
 }
 
-function placeCaretAtEnd(el) {
-  if (!el) return;
-  try {
-    const sel = window.getSelection();
-    if (!sel) return;
-    const range = document.createRange();
-    range.selectNodeContents(el);
-    range.collapse(false);
-    sel.removeAllRanges();
-    sel.addRange(range);
-  } catch {}
-}
-
-// स्पेस, पूर्णविराम किंवा नवीन ओळ (Enter) आल्यावर आणि blur वर सुरक्षित रूपांतरण;
-// आधी कन्व्हर्ट झालेला भाग पुन्हा न बदलता, स्पेस जोडणे/काढणे व नवीन ओळीत जाणे सुरक्षित राखणे
+// मराठी कीबोर्डचे जोड शब्द (हलंत `्` सह) पूर्ण होईपर्यंत थांबून, स्पेस/विरामचिन्ह किंवा blur वर अचूक रूपांतरण
 function applyFontConverterToEditable(editableEl, flushAll = false) {
   if (!fontConverterEnabled || !editableEl || isApplyingFontConversion || isComposingText) return;
+  if (suppressNextNewlineConversion) {
+    suppressNextNewlineConversion = false;
+    editableEl.dataset.convDoneLen = String((editableEl.textContent || '').length);
+    syncHostFromEditable(editableEl);
+    return;
+  }
+
+  const sel = window.getSelection();
+  if (!sel || sel.rangeCount === 0) return;
+  const range = sel.getRangeAt(0);
+  if (!editableEl.contains(range.startContainer)) return;
+
   const fullText = editableEl.textContent || '';
   if (!fullText) {
     editableEl.dataset.convDoneLen = '0';
@@ -751,8 +750,6 @@ function applyFontConverterToEditable(editableEl, flushAll = false) {
 
   let doneLen = parseInt(editableEl.dataset.convDoneLen || '0', 10);
   if (isNaN(doneLen) || doneLen < 0) doneLen = 0;
-
-  // स्पेस काढून दोन भाग जोडल्यावर किंवा मजकूर कमी झाल्यावर आधीच्या कन्व्हर्टेड भागावर पुन्हा नियम न चालवणे
   if (doneLen > fullText.length) {
     doneLen = fullText.length;
     editableEl.dataset.convDoneLen = String(doneLen);
@@ -760,31 +757,84 @@ function applyFontConverterToEditable(editableEl, flushAll = false) {
     return;
   }
 
-  const unprocessed = fullText.slice(doneLen);
-  if (!unprocessed) return;
-
-  let processLen = 0;
-  if (flushAll) {
-    processLen = unprocessed.length;
-  } else {
-    const match = unprocessed.match(/^(.*[\s.,!?;:|।()\-\n\r])/);
-    if (!match) return;
-    processLen = match[1].length;
+  let caretOffset = 0;
+  try {
+    const preRange = document.createRange();
+    preRange.selectNodeContents(editableEl);
+    preRange.setEnd(range.startContainer, range.startOffset);
+    caretOffset = preRange.toString().length;
+  } catch {
+    caretOffset = fullText.length;
   }
 
-  const chunkToConvert = unprocessed.slice(0, processLen);
-  const trailingPart = unprocessed.slice(processLen);
-  const activeFont = getCurrentActiveFontForConverter(editableEl);
-  const convertedChunk = convertSegmentWithFontConverter(chunkToConvert, activeFont);
+  if (caretOffset < doneLen) {
+    return;
+  }
 
-  const nextFullText = fullText.slice(0, doneLen) + convertedChunk + trailingPart;
+  const activeSlice = fullText.slice(doneLen, caretOffset);
+  const afterCaretSlice = fullText.slice(caretOffset);
+  if (!activeSlice) return;
+
+  if (/[\n\r]/.test(activeSlice)) {
+    editableEl.dataset.convDoneLen = String(caretOffset);
+    syncHostFromEditable(editableEl);
+    return;
+  }
+
+  if (!flushAll) {
+    const m = activeSlice.match(/^(.*[\s.,!?;:|।()\-\u200B])/);
+    if (!m) return;
+  }
+
+  const targetNode = range.startContainer.nodeType === 3 ? range.startContainer : null;
+  if (!targetNode) return;
+
+  const nodeText = targetNode.nodeValue || '';
+  const localEnd = Math.min(nodeText.length, range.startOffset);
+  const beforeCaretInNode = nodeText.slice(0, localEnd);
+
+  // जोड शब्द लिहिताना शेवटी हलंत (्) किंवा जोडाक्षर तयार होण्याची प्रक्रिया अपूर्ण असल्यास मध्येच कन्व्हर्ट करू नये
+  if (!flushAll && /[\u0900-\u097F]्\s*$/.test(beforeCaretInNode)) {
+    return;
+  }
+
+  const wordMatch = beforeCaretInNode.match(/([A-Za-z\u0900-\u097F]+)$/);
+  if (!wordMatch) {
+    editableEl.dataset.convDoneLen = String(caretOffset);
+    syncHostFromEditable(editableEl);
+    return;
+  }
+
+  const rawWord = wordMatch[1];
+  if (!flushAll && rawWord.endsWith('्')) {
+    return;
+  }
+
+  const activeFont = getCurrentActiveFontForConverter(editableEl);
+  const convertedWord = convertSegmentWithFontConverter(rawWord, activeFont);
+  if (!convertedWord || convertedWord === rawWord) {
+    editableEl.dataset.convDoneLen = String(caretOffset);
+    syncHostFromEditable(editableEl);
+    return;
+  }
+
   isApplyingFontConversion = true;
   lockDomFontFamily(editableEl, activeFont);
-  if (nextFullText !== fullText) {
-    editableEl.textContent = nextFullText;
-    placeCaretAtEnd(editableEl);
-  }
-  editableEl.dataset.convDoneLen = String(doneLen + convertedChunk.length);
+
+  const wordStartIdx = localEnd - rawWord.length;
+  const nextNodeText = nodeText.slice(0, wordStartIdx) + convertedWord + nodeText.slice(localEnd);
+  targetNode.nodeValue = nextNodeText;
+
+  try {
+    const nextCaretPos = wordStartIdx + convertedWord.length;
+    const newRange = document.createRange();
+    newRange.setStart(targetNode, Math.min(nextNodeText.length, nextCaretPos));
+    newRange.collapse(true);
+    sel.removeAllRanges();
+    sel.addRange(newRange);
+  } catch {}
+
+  editableEl.dataset.convDoneLen = String((editableEl.textContent || '').length - afterCaretSlice.length);
   syncHostFromEditable(editableEl);
   isApplyingFontConversion = false;
 }
@@ -1007,6 +1057,15 @@ document.addEventListener('selectionchange', () => {
   }
 });
 
+// Enter / ArrowDown दाबल्यावर कर्सरच्या आधीचा आणि खालच्या ओळीवर जाणारा मजकूर आहे त्याच स्टाईलमध्ये ठेवणे
+document.addEventListener('keydown', (e) => {
+  const active = document.activeElement;
+  if (active && active.isContentEditable && (e.key === 'Enter' || e.key === 'ArrowDown')) {
+    suppressNextNewlineConversion = true;
+    active.dataset.convDoneLen = String((active.textContent || '').length);
+  }
+}, true);
+
 // मोबाईल कीबोर्ड कंपोझिशन ट्रॅकिंग
 document.addEventListener('compositionstart', () => {
   isComposingText = true;
@@ -1033,13 +1092,13 @@ document.addEventListener('focusin', (e) => {
     const hostDom = target.closest('.item');
     const hostId = hostDom ? parseFloat(hostDom.dataset.id) : null;
     const hostObj = hostId ? getActiveItems().find(i => i.id === hostId) : null;
-    if (specialFontToolEnabled && activeSpecialFontFamily) {
-      if (hostObj && !hostObj.font) hostObj.font = activeSpecialFontFamily;
-      if (!target.dataset.lockedFont) lockDomFontFamily(target, activeSpecialFontFamily);
-    } else if (fontConverterEnabled) {
-      const f = getCurrentActiveFontForConverter(target);
-      if (hostObj && !hostObj.font) hostObj.font = f;
-      if (!target.dataset.lockedFont) lockDomFontFamily(target, f);
+    const lockedFont = (hostObj && hostObj.font) || target.dataset.lockedFont || getCurrentActiveFontForConverter(target);
+    if (specialFontToolEnabled && activeSpecialFontFamily && !hostObj?.font && !target.dataset.lockedFont) {
+      if (hostObj) hostObj.font = activeSpecialFontFamily;
+      lockDomFontFamily(target, activeSpecialFontFamily);
+    } else if (lockedFont) {
+      if (hostObj && !hostObj.font) hostObj.font = lockedFont;
+      lockDomFontFamily(target, lockedFont);
     }
   }
 });
@@ -1084,9 +1143,12 @@ function syncHostFromEditable(editableEl) {
   if (hostObj) {
     hostObj.richHtml = editableEl.innerHTML;
     hostObj.text = editableEl.textContent;
-    if (editableEl.dataset && editableEl.dataset.lockedFont) {
-      hostObj.font = editableEl.dataset.lockedFont;
+    const lockedF = resolveRenderedFontFamily(editableEl, hostObj.font);
+    if (lockedF) {
+      hostObj.font = lockedF;
+      lockDomFontFamily(editableEl, lockedF);
     }
+    editableEl.dataset.convDoneLen = String((editableEl.textContent || '').length);
     persistLocal();
   }
 }
@@ -1101,7 +1163,7 @@ function restoreSelectionOnElement(el) {
   savedTextRange = r.cloneRange();
 }
 
-// सिलेक्ट केलेल्या अक्षर/शब्द/ओळींवर span लावून त्यावर स्टाईल लागू करणे (कितीही वेळा पुन्हा सिलेक्ट करून बदलता येते)
+// आधी उमटलेल्या मजकुरावर Size, Bold, Italic, Underline, रंग बदलताना मूळ फॉन्ट स्टाईल व मजकूर लॉक ठेवणे
 function applyStyleToSelectedRange(editableEl, applyFn) {
   const range = getActiveSelectionRange(editableEl);
   if (!range) return false;
@@ -1143,8 +1205,9 @@ function applyStyleToSelectedRange(editableEl, applyFn) {
   const existingSpanFont = resolveRenderedFontFamily(targetSpan, baseFont);
   if (existingSpanFont) lockDomFontFamily(targetSpan, existingSpanFont);
   applyFn(targetSpan);
-  if (targetSpan.dataset && targetSpan.dataset.lockedFont) {
-    targetSpan.style.setProperty('font-family', targetSpan.dataset.lockedFont, 'important');
+  const finalLockedFont = resolveRenderedFontFamily(targetSpan, existingSpanFont || baseFont);
+  if (finalLockedFont) {
+    lockDomFontFamily(targetSpan, finalLockedFont);
   }
   restoreSelectionOnElement(targetSpan);
   syncHostFromEditable(editableEl);
@@ -1382,6 +1445,8 @@ function applySizeToActiveStyle(rawSize) {
       pushUndo();
       hostObj.size = sizeVal;
       editableEl.style.fontSize = sizeVal + 'px';
+      const lockedF = resolveRenderedFontFamily(editableEl, hostObj.font);
+      if (lockedF) lockDomFontFamily(editableEl, lockedF);
       syncHostFromEditable(editableEl);
       return;
     }
@@ -3110,9 +3175,11 @@ function applyFormat() {
   const editableEl = getEditableTargetForSelection();
   if (editableEl) {
     const applied = applyStyleToSelectedRange(editableEl, (span) => {
-      lockDomFontFamily(span, fontVal);
       span.style.fontSize = sizeVal + 'px';
       span.style.lineHeight = leadVal + 'px';
+      if (!resolveRenderedFontFamily(span, '')) {
+        lockDomFontFamily(span, fontVal);
+      }
     });
     if (applied) return;
   }
@@ -3121,7 +3188,7 @@ function applyFormat() {
   pushUndo();
   getActiveItems().forEach(it => {
     if (!selectedIds.includes(it.id)) return;
-    it.font = fontVal;
+    if (!it.font) it.font = fontVal;
     it.size = sizeVal;
     it.leading = leadVal;
     if (!it.locked) {
